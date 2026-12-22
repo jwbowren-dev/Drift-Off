@@ -1,0 +1,59 @@
+name: Windows VM packaged smoke
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/windows-vm-smoke.yml
+
+permissions:
+  contents: read
+
+jobs:
+  source-checks:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and run application tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -B -m py_compile app.py test_app.py
+          if ($LASTEXITCODE -ne 0) { throw 'Python compilation failed.' }
+          python -B -m unittest -v
+          if ($LASTEXITCODE -ne 0) { throw 'Unit tests failed.' }
+  packaged-startup:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Verify and launch published executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = '35E273ECAB1A1E0BFB2ACC3E8F104FAA5CF85A7C0915D6E0A440538616BFC13E'
+          $exe = Join-Path $env:RUNNER_TEMP 'Drift-Off-Windows-x64.exe'
+          Invoke-WebRequest 'https://github.com/jwbowren-dev/Drift-Off/releases/download/v1.1.0/Drift-Off-Windows-x64.exe' -OutFile $exe
+          $actual = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          if ($actual -ne $expected) { throw "Release hash mismatch: $actual" }
+          Write-Output "Verified release SHA-256: $actual"
+          try {
+            $launcher = Start-Process -FilePath $exe -WorkingDirectory $env:RUNNER_TEMP -PassThru
+            $deadline = (Get-Date).AddSeconds(35)
+            $window = $null
+            do {
+              Start-Sleep -Milliseconds 500
+              $window = Get-Process -Name 'Drift-Off-Windows-x64' -ErrorAction SilentlyContinue |
+                Where-Object { $_.MainWindowTitle -like '*Sleep Timer*' } |
+                Select-Object -First 1
+            } until ($window -or (Get-Date) -ge $deadline)
+            if (-not $window) { throw 'No responsive Drift Off main window appeared in the Windows VM.' }
+            if (-not $window.Responding) { throw 'Drift Off main window did not respond in the Windows VM.' }
+            Write-Output "Windows VM main window: $($window.MainWindowTitle); PID=$($window.Id); responsive=$($window.Responding)"
+          }
+          finally {
+            Get-Process -Name 'Drift-Off-Windows-x64' -ErrorAction SilentlyContinue |
+              Stop-Process -Force -ErrorAction SilentlyContinue
+          }
