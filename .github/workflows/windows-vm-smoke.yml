@@ -14,9 +14,19 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - name: Fetch the exact public source commit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git init .
+          if ($LASTEXITCODE -ne 0) { throw 'Git initialization failed.' }
+          git remote add origin https://github.com/jwbowren-dev/Drift-Off.git
+          if ($LASTEXITCODE -ne 0) { throw 'Git remote setup failed.' }
+          git fetch --depth 1 origin $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Fetching the workflow commit failed.' }
+          git checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Checking out the workflow commit failed.' }
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Source commit mismatch.' }
       - name: Compile and run application tests
         shell: pwsh
         run: |
