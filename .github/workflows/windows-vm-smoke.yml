@@ -3,8 +3,6 @@ name: Windows VM packaged smoke
 on:
   workflow_dispatch:
   push:
-    paths:
-      - .github/workflows/windows-vm-smoke.yml
 
 permissions:
   contents: read
