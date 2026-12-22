@@ -1,0 +1,129 @@
+{
+  "kind": "drift-off-v3-runtime-contact-sheet",
+  "generated_at": "2026-12-17T02:30:59",
+  "app_sha256": "c1f09242c460f3ac80ea19670a0f849c421c331ef8c28bb8977f4025172e0a97",
+  "assets_fingerprint": "a72092928af25ac46eb8de6f32aeaa645c63bf6cd8adaea9a42515a7d5a1b00f",
+  "app_sha256_at_load": "c1f09242c460f3ac80ea19670a0f849c421c331ef8c28bb8977f4025172e0a97",
+  "assets_fingerprint_at_load": "a72092928af25ac46eb8de6f32aeaa645c63bf6cd8adaea9a42515a7d5a1b00f",
+  "app_sha256_now": "c1f09242c460f3ac80ea19670a0f849c421c331ef8c28bb8977f4025172e0a97",
+  "assets_fingerprint_now": "a72092928af25ac46eb8de6f32aeaa645c63bf6cd8adaea9a42515a7d5a1b00f",
+  "app_changed_during_capture": false,
+  "assets_changed_during_capture": false,
+  "timer_progress": 0.15,
+  "sleepiness_at_start": 0.218,
+  "durations_used": [
+    1.6,
+    2.1,
+    2.0,
+    1.8,
+    1.3,
+    2.2
+  ],
+  "poses": [
+    {
+      "name": "neutral",
+      "caption": "idle - normal eyes, soft smile",
+      "reaction": -1,
+      "age": 0.0,
+      "elapsed": 1.2,
+      "duration": 0.0,
+      "bubble": "",
+      "phase": 0.0
+    },
+    {
+      "name": "wave",
+      "caption": "happy - right wave raised + motion arcs",
+      "reaction": 0,
+      "age": 0.403,
+      "elapsed": 1.7,
+      "duration": 1.6,
+      "bubble": "hi there!",
+      "phase": 0.252
+    },
+    {
+      "name": "wish",
+      "caption": "wish - star floated to corner + sparkles",
+      "reaction": 2,
+      "age": 1.24,
+      "elapsed": 2.2,
+      "duration": 2.0,
+      "bubble": "wish \u2726",
+      "phase": 0.62
+    },
+    {
+      "name": "cuddle",
+      "caption": "cozy - star hug at chest, both paws",
+      "reaction": 1,
+      "age": 0.966,
+      "elapsed": 2.7,
+      "duration": 2.1,
+      "bubble": "squish \u2665",
+      "phase": 0.46
+    },
+    {
+      "name": "boop",
+      "caption": "wide - right boop, hop + antenna ping",
+      "reaction": 4,
+      "age": 0.34,
+      "elapsed": 3.2,
+      "duration": 1.3,
+      "bubble": "boop!",
+      "phase": 0.262
+    },
+    {
+      "name": "dance A",
+      "caption": "happy - beat A, lean left, arms wide",
+      "reaction": 5,
+      "age": 0.319,
+      "elapsed": 3.7,
+      "duration": 2.2,
+      "bubble": "tiny dance \u266a",
+      "phase": 0.145
+    },
+    {
+      "name": "dance B",
+      "caption": "happy - beat B, lean right + wink",
+      "reaction": 5,
+      "age": 0.644,
+      "elapsed": 4.2,
+      "duration": 2.2,
+      "bubble": "tiny dance \u266a",
+      "phase": 0.293
+    },
+    {
+      "name": "cozy",
+      "caption": "cozy - blanket lifted, relaxed eyes",
+      "reaction": 3,
+      "age": 0.828,
+      "elapsed": 4.7,
+      "duration": 1.8,
+      "bubble": "cozy!",
+      "phase": 0.46
+    }
+  ],
+  "companion_grab_rect": [
+    24,
+    24,
+    364,
+    354
+  ],
+  "main_scene_grab_rect": [
+    524,
+    363,
+    814,
+    653
+  ],
+  "main_window_rect": [
+    32,
+    55,
+    932,
+    795
+  ],
+  "main_window_size": [
+    900,
+    740
+  ],
+  "companion_grab_mode": "window",
+  "companion_cells": "ImageGrab companion-window pixels; transparent chroma key #010203 replaced by #0B101C",
+  "main_cells": "opaque 290x290 main-scene canvas crop centered on #0B101C"
+}

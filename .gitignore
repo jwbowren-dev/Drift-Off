@@ -1,0 +1,10 @@
+﻿__pycache__/
+*.py[cod]
+build/
+dist/
+release/
+*.spec
+*.wav
+!assets/sfx/*.wav
+.agents/
+.coderabbit-review/

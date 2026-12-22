@@ -1,0 +1,47 @@
+# Drift Off
+
+Drift Off is a Windows sleep timer that shuts down your PC when your countdown ends. Set a duration, settle in, and let the little robot keep you company.
+
+![Drift Off main window with a separate countdown ring, robot, and open night sky](design/ui-timer-open-sky-packaged-main.png)
+
+## AI-assisted development warning
+
+This is an AI-assisted, vibe-coded project. Review the source and test it in your own environment before relying on it. The automated checks do not prove that every Windows setup, display scale, sound device, or shutdown path works.
+
+## Download for Windows
+
+The Windows executable will be attached to a verified GitHub Release. Until then, build from source using the instructions below.
+
+The Windows x64 build is currently unsigned, so Windows may ask you to confirm before running it. Verify a release artifact against the SHA-256 hash published with that release.
+
+## What it does
+
+- Choose a preset or make and save a custom timer. Your saved presets are stored at `%LOCALAPPDATA%\DriftOffTimer\presets.json`.
+- Watch the countdown and circular progress ring in their own panel above the animated robot. The layout follows the window as it resizes, over an open, moonlit bedroom sky.
+- Send an active timer to a transparent corner companion, then reopen the main window when you want it.
+- Switch the robot interaction sounds and final-minute night pulse on or off separately. You can also reduce ambient animation.
+- Keep the PC awake while the timer runs; the display may still sleep normally.
+
+**Save your work before starting a timer.** At zero, Drift Off asks Windows to shut down and force-closes open apps. Unsaved changes can be lost. Cancelling the timer or closing Drift Off before zero stops its shutdown request.
+
+## Run from source
+
+On Windows, install [Python 3.10 or newer](https://www.python.org/downloads/windows/), download this repository, and run `run.bat`. The app itself needs no third-party Python packages. From PowerShell, you can also run:
+
+```powershell
+py -3 app.py
+```
+
+To run the tests and build your own Windows EXE:
+
+```powershell
+py -3 -B -m unittest -v
+py -3 -m pip install pyinstaller==6.22.3
+.\build_exe.bat
+```
+
+The build script runs the tests and writes `release\Drift Off.exe`.
+
+## Sounds and rights
+
+The seven robot interaction sounds are derived from [Kenney's CC0 audio packs](assets/sfx/CREDITS.md). Their CC0 status applies to those sounds. No code license is included with this repository.

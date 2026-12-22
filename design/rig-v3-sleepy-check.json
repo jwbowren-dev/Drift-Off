@@ -1,0 +1,14 @@
+{
+  "kind": "drift-off-v3-sleepy-check",
+  "generated_at": "2026-12-17T02:33:23",
+  "app_sha256": "c1f09242c460f3ac80ea19670a0f849c421c331ef8c28bb8977f4025172e0a97",
+  "sleepy_capture": {
+    "progress": 0.72,
+    "sleepiness": 0.7424,
+    "source": "live SleepTimerApp source capture (temp, app.py c1f09242)",
+    "app_changed_during_capture": false
+  },
+  "yawn_source": "design/rig-v3-gifs/cozy.gif frame 13 (age 1.103s, sleepiness 0.218)",
+  "official_main_source": "ui-rig-v3-live-main-reactions.png cozy cell",
+  "note": "Supporting check for the Zs/tuck/yawn polish. At the official 15% countdown progress the sleepiness is 0.218, so only the first Z threshold (0.12) is active; 0.72 progress exercises all three Z thresholds (0.12/0.34/0.56)."
+}
