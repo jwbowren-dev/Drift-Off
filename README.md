@@ -10,7 +10,7 @@ This is an AI-assisted, vibe-coded project. Review the source and test it in you
 
 ## Download for Windows
 
-**[Download Drift-Off-Windows-x64.exe](https://github.com/jwbowren-dev/Drift-Off/releases/download/v1.1.0/Drift-Off-Windows-x64.exe)** from the [v1.1.0 release](https://github.com/jwbowren-dev/Drift-Off/releases/tag/v1.1.0). It is a standalone app: no installer or Python setup is needed.
+**[Download Drift-Off-Windows-x64.exe](https://github.com/jwbowren-dev/Drift-Off/releases/download/v1.1.0%2Bvm.1/Drift-Off-Windows-x64.exe)** from the [Windows VM verified release](https://github.com/jwbowren-dev/Drift-Off/releases/tag/v1.1.0%2Bvm.1). It is a standalone app: no installer or Python setup is needed.
 
 The Windows x64 build is currently unsigned, so Windows may ask you to confirm before running it. Its SHA-256 is `35E273ECAB1A1E0BFB2ACC3E8F104FAA5CF85A7C0915D6E0A440538616BFC13E`.
 
