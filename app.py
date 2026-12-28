@@ -4175,14 +4175,34 @@ class SleepTimerApp(tk.Tk):
 
 
 def parse_launch_minutes(arguments: list[str]) -> int | None:
+    return parse_launch_request(arguments)[0]
+
+
+def parse_launch_request(arguments: list[str]) -> tuple[int | None, str | None]:
     if not arguments:
-        return None
-    if len(arguments) != 2 or arguments[0] != "--stream-deck-start-minutes" or not arguments[1].isdecimal():
+        return None, None
+    if len(arguments) not in (2, 4) or arguments[0] != "--stream-deck-start-minutes" or not arguments[1].isdecimal():
         raise ValueError("Expected --stream-deck-start-minutes followed by whole minutes")
     minutes = int(arguments[1])
     if not 1 <= minutes <= 1440:
         raise ValueError("Stream Deck duration must be from 1 to 1440 minutes")
-    return minutes
+    request_id = None
+    if len(arguments) == 4:
+        request_id = arguments[3]
+        if arguments[2] != "--stream-deck-request-id" or len(request_id) != 32 or any(char not in "0123456789abcdef" for char in request_id):
+            raise ValueError("Invalid Stream Deck request identifier")
+    return minutes, request_id
+
+
+def write_stream_deck_ack(request_id: str | None, success: bool) -> None:
+    if request_id is None:
+        return
+    try:
+        folder = app_data_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"streamdeck-ack-{request_id}.txt").write_text("OK" if success else "NO", encoding="ascii")
+    except OSError:
+        pass
 
 
 def install_stream_deck_plugin() -> bool:
@@ -4195,7 +4215,9 @@ def install_stream_deck_plugin() -> bool:
         return False
     try:
         shutil.copytree(source, destination_root / source.name, dirs_exist_ok=True)
-        path_file = app_data_dir() / "streamdeck-app-path.txt"
+        folder = app_data_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        path_file = folder / "streamdeck-app-path.txt"
         path_file.write_text(str(Path(sys.executable).resolve()), encoding="utf-8")
         return True
     except OSError:
@@ -4222,7 +4244,9 @@ def serve_stream_deck_commands(commands: queue.Queue[tuple[int, threading.Event,
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
             server.bind(("127.0.0.1", STREAM_DECK_PORT))
             server.listen(2)
-            (app_data_dir() / "streamdeck-token.txt").write_text(token, encoding="ascii")
+            folder = app_data_dir()
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "streamdeck-token.txt").write_text(token, encoding="ascii")
             while True:
                 with server.accept()[0] as connection:
                     connection.settimeout(2)
@@ -4242,7 +4266,7 @@ def serve_stream_deck_commands(commands: queue.Queue[tuple[int, threading.Event,
 
 def main(arguments: list[str] | None = None) -> int:
     try:
-        minutes = parse_launch_minutes(sys.argv[1:] if arguments is None else arguments)
+        minutes, request_id = parse_launch_request(sys.argv[1:] if arguments is None else arguments)
     except ValueError:
         return 2
     mutex = None
@@ -4253,7 +4277,9 @@ def main(arguments: list[str] | None = None) -> int:
         mutex = kernel32.CreateMutexW(None, False, "Local\\DriftOffTimerApp")
         if mutex and kernel32.GetLastError() == 183:
             kernel32.CloseHandle(mutex)
-            return 0 if minutes is not None and forward_stream_deck_timer(minutes) else 2
+            forwarded = minutes is not None and forward_stream_deck_timer(minutes)
+            write_stream_deck_ack(request_id, forwarded)
+            return 0 if forwarded else 2
     try:
         set_windows_app_identity()
         install_stream_deck_plugin()
@@ -4270,7 +4296,9 @@ def main(arguments: list[str] | None = None) -> int:
                         if app.companion_active:
                             app.exit_companion_mode()
                         app.start_stream_deck_timer(requested)
-                        result.append(True)
+                        result.append(bool(app.state.running and app.companion_active))
+                    except Exception:
+                        result.append(False)
                     finally:
                         completed.set()
             except queue.Empty:
@@ -4278,7 +4306,14 @@ def main(arguments: list[str] | None = None) -> int:
             app.after(100, poll_commands)
         app.after(100, poll_commands)
         if minutes is not None:
-            app.after_idle(lambda: app.start_stream_deck_timer(minutes))
+            def start_requested_timer() -> None:
+                try:
+                    app.start_stream_deck_timer(minutes)
+                    success = bool(app.state.running and app.companion_active)
+                except Exception:
+                    success = False
+                write_stream_deck_ack(request_id, success)
+            app.after_idle(start_requested_timer)
         app.mainloop()
         return 0
     finally:

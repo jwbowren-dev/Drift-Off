@@ -72,18 +72,35 @@ async function start(settings, action) {
   const minutes = Number(settings.minutes ?? (action === HOUR_ACTION ? 60 : 30));
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return false;
   const exe = executable(settings);
-  if (!path.isAbsolute(exe) || path.extname(exe).toLowerCase() !== ".exe" || !fs.existsSync(exe)) return false;
+  if (!path.isAbsolute(exe) || path.extname(exe).toLowerCase() !== ".exe" || !fs.existsSync(exe) || !process.env.LOCALAPPDATA) return false;
   return new Promise(resolve => {
     let settled = false;
-    const finish = ok => { if (!settled) { settled = true; resolve(ok); } };
+    const requestId = crypto.randomBytes(16).toString("hex");
+    const ack = path.join(process.env.LOCALAPPDATA, "DriftOffTimer", `streamdeck-ack-${requestId}.txt`);
+    const finish = ok => {
+      if (settled) return;
+      settled = true;
+      clearInterval(poll);
+      clearTimeout(deadline);
+      try { fs.rmSync(ack); } catch { /* The app may not have written an acknowledgement. */ }
+      resolve(ok);
+    };
+    let poll, deadline;
     try {
-      const child = spawn(exe, ["--stream-deck-start-minutes", String(minutes)], {
+      const child = spawn(exe, ["--stream-deck-start-minutes", String(minutes), "--stream-deck-request-id", requestId], {
         cwd: path.dirname(exe), detached: true, stdio: "ignore", windowsHide: false, shell: false
       });
       child.on("error", () => finish(false));
-      child.on("exit", code => finish(code === 0));
+      child.on("exit", code => { if (code !== 0) finish(false); });
       child.unref();
-      setTimeout(() => finish(true), 2000);
+      poll = setInterval(() => {
+        try {
+          const answer = fs.readFileSync(ack, "ascii");
+          if (answer === "OK") finish(true);
+          else if (answer === "NO") finish(false);
+        } catch { /* Startup is still in progress. */ }
+      }, 100);
+      deadline = setTimeout(() => finish(false), 20000);
     } catch { finish(false); }
   });
 }

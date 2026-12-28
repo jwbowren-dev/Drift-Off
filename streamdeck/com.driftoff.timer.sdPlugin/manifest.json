@@ -21,7 +21,7 @@
   "Nodejs": {"Version": "20"},
   "OS": [{"Platform": "windows", "MinimumVersion": "10"}],
   "UUID": "com.driftoff.timer",
-  "Version": "1.1.1.0",
+  "Version": "1.1.2.0",
   "SDKVersion": 2,
   "Software": {"MinimumVersion": "7.0"}
 }

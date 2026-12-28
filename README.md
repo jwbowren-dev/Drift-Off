@@ -20,7 +20,7 @@ The Windows x64 build is currently unsigned, so Windows may ask you to confirm b
 
 The [Stream Deck plugin](streamdeck/README.md) adds a configurable sleep-timer action and a dedicated **1 hour shutdown** action with a clock icon. A key launches the packaged Drift Off EXE, starts its saved duration, and opens the corner companion. Launch Drift Off once to register its EXE path, or set the full path in the key's settings. Each key's duration must be a whole number from 1 to 1,440 minutes.
 
-**Warning:** A key press can replace an active countdown. At zero, Windows shutdown force-closes open apps, so save work first. The current automated checks cover duration validation, the local handoff, plugin connection, and a packaged invalid-duration path. A physical Stream Deck key press and a full shutdown were not used as release tests. Stream Deck 7.0 is the tested local software version; other versions and devices still need user testing.
+**Warning:** A key press can replace an active countdown. At zero, Windows shutdown force-closes open apps, so save work first. The current automated checks cover duration validation, the local handoff, plugin connection, and a packaged invalid-duration path. The user observed the one-hour key launch the app and open its corner companion on Stream Deck 7.0.3. Plugin connection and profile migration were checked on Stream Deck 8.0.0. The final one-hour shutdown and other devices remain unverified.
 
 - Choose a preset or make and save a custom timer. Your saved presets are stored at `%LOCALAPPDATA%\DriftOffTimer\presets.json`.
 - Watch the countdown and circular progress ring in their own panel above the animated robot. The layout follows the window as it resizes, over an open, moonlit bedroom sky.

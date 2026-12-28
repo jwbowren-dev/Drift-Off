@@ -11,4 +11,4 @@ The installed **Drift Off → Start sleep timer** action launches the original D
 
 The key passes `--stream-deck-start-minutes N` to Drift Off. An existing Drift Off instance receives the request through the app's local handoff. Pressing the key can replace a running countdown. At zero, Drift Off uses Windows shutdown with force-close behavior, so save work first.
 
-`DriftOff-1.1.1.streamDeckPlugin` is the local installer archive. The source folder beside it is the version bundled into the Drift Off executable. The archive was made locally because the Elgato CLI is not installed; the active Stream Deck installation is 7.0.3, so this plugin targets SDK 2 and Node 20.
+`DriftOff-1.1.2.streamDeckPlugin` is the local installer archive. The source folder beside it is the version bundled into the Drift Off executable. The archive was made locally because the Elgato CLI is not installed. The key launch was observed on Stream Deck 7.0.3; plugin connection and profile migration were checked on 8.0.0. This plugin targets SDK 2 and Node 20.

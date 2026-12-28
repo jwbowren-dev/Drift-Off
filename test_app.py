@@ -54,6 +54,25 @@ class StreamDeckLaunchTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 app.parse_launch_minutes(["--stream-deck-start-minutes", value])
         self.assertEqual(app.main(["--stream-deck-start-minutes", "0"]), 2)
+        self.assertEqual(app.parse_launch_request(["--stream-deck-start-minutes", "60", "--stream-deck-request-id", "a" * 32]), (60, "a" * 32))
+        with self.assertRaises(ValueError):
+            app.parse_launch_request(["--stream-deck-start-minutes", "60", "--stream-deck-request-id", "../bad"])
+
+    def test_first_run_creates_plugin_path_and_acknowledgement(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "bundled-plugin"
+            source.mkdir()
+            (source / "manifest.json").write_text("{}", encoding="utf-8")
+            plugins = root / "Roaming/Elgato/StreamDeck/Plugins"
+            plugins.mkdir(parents=True)
+            data = root / "Local/DriftOffTimer"
+            with mock.patch.object(app.sys, "platform", "win32"), mock.patch.object(app.sys, "frozen", True, create=True), mock.patch.object(app, "resource_path", return_value=source), mock.patch.object(app, "app_data_dir", return_value=data), mock.patch.dict(app.os.environ, {"APPDATA": str(root / "Roaming")}):
+                self.assertTrue(app.install_stream_deck_plugin())
+                self.assertTrue((data / "streamdeck-app-path.txt").exists())
+                self.assertTrue((plugins / source.name / "manifest.json").exists())
+                app.write_stream_deck_ack("a" * 32, True)
+                self.assertEqual((data / ("streamdeck-ack-" + "a" * 32 + ".txt")).read_text(encoding="ascii"), "OK")
 
     def test_stream_deck_uses_existing_start_and_companion_paths(self):
         target = mock.Mock()
