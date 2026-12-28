@@ -113,6 +113,7 @@ py -3 -m PyInstaller ^
   --add-data "assets\sfx\tickle.wav;assets\sfx" ^
   --add-data "assets\sfx\wave.wav;assets\sfx" ^
   --add-data "assets\sfx\wish.wav;assets\sfx" ^
+  --add-data "streamdeck\com.driftoff.timer.sdPlugin;streamdeck\com.driftoff.timer.sdPlugin" ^
   --version-file version_info.txt ^
   --distpath release ^
   app.py

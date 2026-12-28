@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Drift Off preset</title>
+<style>body{font:13px system-ui,sans-serif;background:#222;color:#eee;margin:16px}label{display:block;margin:14px 0 5px}input{box-sizing:border-box;width:100%;padding:7px;background:#333;color:white;border:1px solid #666;border-radius:4px}p{color:#bbb;line-height:1.4}.error{color:#ff9d9d}</style>
+<label for="minutes">Shutdown after (minutes)</label><input id="minutes" type="number" min="1" max="1440" step="1" value="30">
+<label for="exe">Drift Off executable (full path)</label><input id="exe" type="text" placeholder="C:\Path\To\Drift Off.exe">
+<p>Pressing the key starts the timer and opens the corner companion. A running timer may be replaced; save your work before shutdown.</p><p id="status" class="error"></p>
+<script>
+let connection, context, settings = {}, defaultMinutes = 30;
+const minutes = document.getElementById("minutes"), exe = document.getElementById("exe"), status = document.getElementById("status");
+window.connectElgatoStreamDeckSocket = (port, uuid, event, info, actionInfo) => {
+  const action = JSON.parse(actionInfo);
+  context = action.context;
+  defaultMinutes = action.action === "com.driftoff.timer.hour" ? 60 : 30;
+  settings = action.payload?.settings || {};
+  minutes.value = settings.minutes ?? defaultMinutes;
+  exe.value = settings.exePath ?? "";
+  connection = new WebSocket(`ws://127.0.0.1:${port}`);
+  connection.onopen = () => connection.send(JSON.stringify({ event, uuid }));
+  connection.onmessage = e => { const m = JSON.parse(e.data); if (m.event === "didReceiveSettings" && m.context === context) {settings = m.payload.settings || {}; minutes.value = settings.minutes ?? defaultMinutes; exe.value = settings.exePath ?? "";} };
+};
+function save() {
+  const n = Number(minutes.value);
+  if (!Number.isInteger(n) || n < 1 || n > 1440) { status.textContent = "Enter 1 to 1440 whole minutes."; return; }
+  status.textContent = "";
+  settings = {...settings, minutes:n, exePath:exe.value.trim()};
+  if (connection?.readyState === WebSocket.OPEN) connection.send(JSON.stringify({event:"setSettings", context, payload:settings}));
+}
+minutes.addEventListener("change", save); exe.addEventListener("change", save);
+</script></html>

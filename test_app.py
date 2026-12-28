@@ -2,8 +2,10 @@ import inspect
 import json
 import math
 import re
+import socket
 import struct
 import tempfile
+import threading
 import tkinter as tk
 import unittest
 import wave
@@ -42,6 +44,51 @@ from app import (
 )
 
 ASSET_ROOT = Path(app.__file__).resolve().parent / "assets"
+
+
+class StreamDeckLaunchTests(unittest.TestCase):
+    def test_launch_minutes_are_bounded(self):
+        self.assertEqual(app.parse_launch_minutes([]), None)
+        self.assertEqual(app.parse_launch_minutes(["--stream-deck-start-minutes", "30"]), 30)
+        for value in ("0", "1441", "abc"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                app.parse_launch_minutes(["--stream-deck-start-minutes", value])
+        self.assertEqual(app.main(["--stream-deck-start-minutes", "0"]), 2)
+
+    def test_stream_deck_uses_existing_start_and_companion_paths(self):
+        target = mock.Mock()
+        app.SleepTimerApp.start_stream_deck_timer(target, 30)
+        target.accept_custom_timer.assert_called_once_with("Stream Deck 30 min", 30, False)
+        target.start_timer.assert_called_once_with()
+        target.enter_companion_mode.assert_called_once_with()
+        with self.assertRaises(ValueError):
+            app.SleepTimerApp.start_stream_deck_timer(target, 0)
+
+    def test_existing_instance_command_requires_valid_token(self):
+        with tempfile.TemporaryDirectory() as folder:
+            commands = __import__("queue").Queue()
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+                port = probe.getsockname()[1]
+            with mock.patch.object(app, "app_data_dir", return_value=Path(folder)), mock.patch.object(app, "STREAM_DECK_PORT", port):
+                thread = threading.Thread(target=app.serve_stream_deck_commands, args=(commands,), daemon=True)
+                thread.start()
+                token_file = Path(folder) / "streamdeck-token.txt"
+                for _ in range(100):
+                    if token_file.exists():
+                        break
+                    threading.Event().wait(.01)
+                self.assertTrue(token_file.exists())
+                def acknowledge():
+                    duration, done, result = commands.get(timeout=2)
+                    self.assertEqual(duration, 30)
+                    result.append(True)
+                    done.set()
+                worker = threading.Thread(target=acknowledge)
+                worker.start()
+                self.assertTrue(app.forward_stream_deck_timer(30))
+                worker.join(timeout=2)
+                self.assertFalse(app.forward_stream_deck_timer(0))
 
 
 def png_size(name):

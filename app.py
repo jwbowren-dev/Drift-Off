@@ -4,10 +4,15 @@ import ctypes
 import json
 import math
 import os
+import queue
 import random
+import secrets
+import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
@@ -3991,6 +3996,14 @@ class SleepTimerApp(tk.Tk):
         self.detail_text.set("Minimize to see the robot and time.")
         self._tick()
 
+    def start_stream_deck_timer(self, minutes: int) -> None:
+        """Start a session-only timer and reveal the corner companion."""
+        if not 1 <= minutes <= 1440:
+            raise ValueError("Stream Deck duration must be from 1 to 1440 minutes")
+        self.accept_custom_timer(f"Stream Deck {minutes} min", minutes, False)
+        self.start_timer()
+        self.enter_companion_mode()
+
     def _tick(self) -> None:
         if not self.state.running:
             return
@@ -4161,7 +4174,117 @@ class SleepTimerApp(tk.Tk):
         self.destroy()
 
 
+def parse_launch_minutes(arguments: list[str]) -> int | None:
+    if not arguments:
+        return None
+    if len(arguments) != 2 or arguments[0] != "--stream-deck-start-minutes" or not arguments[1].isdecimal():
+        raise ValueError("Expected --stream-deck-start-minutes followed by whole minutes")
+    minutes = int(arguments[1])
+    if not 1 <= minutes <= 1440:
+        raise ValueError("Stream Deck duration must be from 1 to 1440 minutes")
+    return minutes
+
+
+def install_stream_deck_plugin() -> bool:
+    """Install the bundled local plugin beside Stream Deck's other plugins."""
+    if not getattr(sys, "frozen", False) or sys.platform != "win32":
+        return False
+    source = resource_path("streamdeck/com.driftoff.timer.sdPlugin")
+    destination_root = Path(os.environ.get("APPDATA", "")) / "Elgato/StreamDeck/Plugins"
+    if not source.is_dir() or not destination_root.is_dir():
+        return False
+    try:
+        shutil.copytree(source, destination_root / source.name, dirs_exist_ok=True)
+        path_file = app_data_dir() / "streamdeck-app-path.txt"
+        path_file.write_text(str(Path(sys.executable).resolve()), encoding="utf-8")
+        return True
+    except OSError:
+        return False
+
+
+STREAM_DECK_PORT = 39742
+
+
+def forward_stream_deck_timer(minutes: int) -> bool:
+    try:
+        token = (app_data_dir() / "streamdeck-token.txt").read_text(encoding="ascii")
+        with socket.create_connection(("127.0.0.1", STREAM_DECK_PORT), timeout=2) as connection:
+            connection.settimeout(5)
+            connection.sendall(f"{token}:{minutes}\n".encode("ascii"))
+            return connection.recv(16) == b"OK\n"
+    except (OSError, UnicodeError):
+        return False
+
+
+def serve_stream_deck_commands(commands: queue.Queue[tuple[int, threading.Event, list[bool]]]) -> None:
+    token = secrets.token_hex(32)
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+            server.bind(("127.0.0.1", STREAM_DECK_PORT))
+            server.listen(2)
+            (app_data_dir() / "streamdeck-token.txt").write_text(token, encoding="ascii")
+            while True:
+                with server.accept()[0] as connection:
+                    connection.settimeout(2)
+                    raw = connection.recv(256).decode("ascii", errors="replace").strip()
+                    secret, _, duration = raw.partition(":")
+                    if secrets.compare_digest(secret, token) and duration.isdecimal() and 1 <= int(duration) <= 1440:
+                        completed = threading.Event()
+                        result: list[bool] = []
+                        commands.put((int(duration), completed, result))
+                        completed.wait(3)
+                        connection.sendall(b"OK\n" if result == [True] else b"NO\n")
+                    else:
+                        connection.sendall(b"NO\n")
+    except OSError:
+        return
+
+
+def main(arguments: list[str] | None = None) -> int:
+    try:
+        minutes = parse_launch_minutes(sys.argv[1:] if arguments is None else arguments)
+    except ValueError:
+        return 2
+    mutex = None
+    if sys.platform == "win32":
+        kernel32 = ctypes.windll.kernel32
+        kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        mutex = kernel32.CreateMutexW(None, False, "Local\\DriftOffTimerApp")
+        if mutex and kernel32.GetLastError() == 183:
+            kernel32.CloseHandle(mutex)
+            return 0 if minutes is not None and forward_stream_deck_timer(minutes) else 2
+    try:
+        set_windows_app_identity()
+        install_stream_deck_plugin()
+        app = SleepTimerApp()
+        commands: queue.Queue[tuple[int, threading.Event, list[bool]]] = queue.Queue()
+        threading.Thread(target=serve_stream_deck_commands, args=(commands,), daemon=True).start()
+        def poll_commands() -> None:
+            try:
+                while True:
+                    requested, completed, result = commands.get_nowait()
+                    try:
+                        if app.state.running:
+                            app.cancel_timer()
+                        if app.companion_active:
+                            app.exit_companion_mode()
+                        app.start_stream_deck_timer(requested)
+                        result.append(True)
+                    finally:
+                        completed.set()
+            except queue.Empty:
+                pass
+            app.after(100, poll_commands)
+        app.after(100, poll_commands)
+        if minutes is not None:
+            app.after_idle(lambda: app.start_stream_deck_timer(minutes))
+        app.mainloop()
+        return 0
+    finally:
+        if mutex:
+            ctypes.windll.kernel32.CloseHandle(mutex)
+
+
 if __name__ == "__main__":
-    set_windows_app_identity()
-    app = SleepTimerApp()
-    app.mainloop()
+    raise SystemExit(main())
