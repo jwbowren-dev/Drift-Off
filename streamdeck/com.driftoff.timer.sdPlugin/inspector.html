@@ -3,7 +3,7 @@
 <label for="minutes">Shutdown after (minutes)</label><input id="minutes" type="number" min="1" max="1440" step="1" value="30">
 <label for="exe">Drift Off executable (full path)</label><input id="exe" type="text" placeholder="C:\Path\To\Drift Off.exe">
 <p>Pressing the key starts the timer and opens the corner companion. A running timer may be replaced; save your work before shutdown.</p>
-<p>If the key shows an alert, launch the matching updated Drift Off EXE once to register it. An older EXE or a different EXE path cannot run this plugin. Then leave the path empty or select that registered EXE.</p><p id="status" class="error"></p>
+<p>If the key shows an alert, launch the matching updated Drift Off EXE once to register it. The selected EXE must match its registered SHA-256 digest; an older EXE cannot run this plugin. Leave the path empty or select an identical copy.</p><p id="status" class="error"></p>
 <script>
 let connection, context, settings = {}, defaultMinutes = 30;
 const minutes = document.getElementById("minutes"), exe = document.getElementById("exe"), status = document.getElementById("status");
