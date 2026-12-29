@@ -68,11 +68,20 @@ function executable(settings) {
   } catch { /* The standard release path remains available before first launch. */ }
   return "";
 }
+function compatibleExecutable(exe) {
+  try {
+    const marker = path.join(process.env.LOCALAPPDATA, "DriftOffTimer", "streamdeck-app-capability.json");
+    const capability = JSON.parse(fs.readFileSync(marker, "utf8"));
+    if (capability.protocol !== 2 || !/^[0-9a-f]{64}$/.test(capability.sha256)) return false;
+    const digest = crypto.createHash("sha256").update(fs.readFileSync(exe)).digest("hex");
+    return crypto.timingSafeEqual(Buffer.from(digest, "hex"), Buffer.from(capability.sha256, "hex"));
+  } catch { return false; }
+}
 async function start(settings, action) {
   const minutes = Number(settings.minutes ?? (action === HOUR_ACTION ? 60 : 30));
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return false;
   const exe = executable(settings);
-  if (!path.isAbsolute(exe) || path.extname(exe).toLowerCase() !== ".exe" || !fs.existsSync(exe) || !process.env.LOCALAPPDATA) return false;
+  if (!path.isAbsolute(exe) || path.extname(exe).toLowerCase() !== ".exe" || !fs.existsSync(exe) || !process.env.LOCALAPPDATA || !compatibleExecutable(exe)) return false;
   return new Promise(resolve => {
     let settled = false;
     const requestId = crypto.randomBytes(16).toString("hex");

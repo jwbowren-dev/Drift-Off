@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import json
 import math
 import os
@@ -4224,8 +4225,13 @@ def install_stream_deck_plugin() -> bool:
         shutil.copytree(source, destination_root / source.name, dirs_exist_ok=True)
         folder = app_data_dir()
         folder.mkdir(parents=True, exist_ok=True)
+        exe = Path(sys.executable).resolve()
+        digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+        (folder / "streamdeck-app-capability.json").write_text(
+            json.dumps({"protocol": 2, "sha256": digest}), encoding="utf-8"
+        )
         path_file = folder / "streamdeck-app-path.txt"
-        path_file.write_text(str(Path(sys.executable).resolve()), encoding="utf-8")
+        path_file.write_text(str(exe), encoding="utf-8")
         return True
     except OSError:
         return False
@@ -4341,8 +4347,11 @@ def serve_stream_deck_commands(commands: queue.Queue[StreamDeckCommand]) -> None
 
 
 def main(arguments: list[str] | None = None) -> int:
+    launch_arguments = sys.argv[1:] if arguments is None else arguments
+    if launch_arguments == ["--stream-deck-register"]:
+        return 0 if install_stream_deck_plugin() else 2
     try:
-        minutes, request_id, deadline_ms = parse_launch_request(sys.argv[1:] if arguments is None else arguments)
+        minutes, request_id, deadline_ms = parse_launch_request(launch_arguments)
     except ValueError:
         return 2
     if stream_deck_request_expired(deadline_ms):

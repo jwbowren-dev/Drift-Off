@@ -73,9 +73,21 @@ class StreamDeckLaunchTests(unittest.TestCase):
             with mock.patch.object(app.sys, "platform", "win32"), mock.patch.object(app.sys, "frozen", True, create=True), mock.patch.object(app, "resource_path", return_value=source), mock.patch.object(app, "app_data_dir", return_value=data), mock.patch.dict(app.os.environ, {"APPDATA": str(root / "Roaming")}):
                 self.assertTrue(app.install_stream_deck_plugin())
                 self.assertTrue((data / "streamdeck-app-path.txt").exists())
+                capability = json.loads((data / "streamdeck-app-capability.json").read_text(encoding="utf-8"))
+                self.assertEqual(capability["protocol"], 2)
+                self.assertEqual(capability["sha256"], app.hashlib.sha256(Path(app.sys.executable).read_bytes()).hexdigest())
                 self.assertTrue((plugins / source.name / "manifest.json").exists())
                 app.write_stream_deck_ack("a" * 32, True)
                 self.assertEqual((data / ("streamdeck-ack-" + "a" * 32 + ".txt")).read_text(encoding="ascii"), "OK")
+
+    def test_headless_registration_does_not_construct_app(self):
+        with mock.patch.object(app, "install_stream_deck_plugin", return_value=True) as install, mock.patch.object(app, "SleepTimerApp") as window:
+            self.assertEqual(app.main(["--stream-deck-register"]), 0)
+            install.assert_called_once_with()
+            window.assert_not_called()
+        with mock.patch.object(app, "install_stream_deck_plugin", return_value=False), mock.patch.object(app, "SleepTimerApp") as window:
+            self.assertEqual(app.main(["--stream-deck-register"]), 2)
+            window.assert_not_called()
 
     def test_stream_deck_uses_existing_start_and_companion_paths(self):
         target = mock.Mock()
