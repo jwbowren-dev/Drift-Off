@@ -33,7 +33,61 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Python compilation failed.' }
           python -B -m unittest -v
           if ($LASTEXITCODE -ne 0) { throw 'Unit tests failed.' }
+  current-source-packaged-startup:
+    name: Current source packaged startup
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - name: Check out the exact public source commit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git init .
+          if ($LASTEXITCODE -ne 0) { throw 'Git initialization failed.' }
+          git remote add origin https://github.com/jwbowren-dev/Drift-Off.git
+          if ($LASTEXITCODE -ne 0) { throw 'Git remote setup failed.' }
+          git fetch --depth 1 origin $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Fetching the workflow commit failed.' }
+          git checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Checking out the workflow commit failed.' }
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Source commit mismatch.' }
+      - name: Install pinned packaging tool
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          py -3 -m pip install --disable-pip-version-check PyInstaller==6.22.3
+          if ($LASTEXITCODE -ne 0) { throw 'PyInstaller installation failed.' }
+          if ((py -3 -m PyInstaller --version) -ne '6.22.3') { throw 'Unexpected PyInstaller version.' }
+      - name: Build the current source and verify safe startup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmd /c build_exe.bat
+          if ($LASTEXITCODE -ne 0) { throw 'Current-source build failed.' }
+          $exe = Join-Path $PWD 'release\Drift Off.exe'
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Current-source executable missing.' }
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          Write-Output "Current-source EXE SHA-256: $hash"
+          try {
+            Start-Process -FilePath $exe -WorkingDirectory $env:RUNNER_TEMP | Out-Null
+            $deadline = (Get-Date).AddSeconds(45)
+            $window = $null
+            do {
+              Start-Sleep -Milliseconds 500
+              $window = Get-Process -Name 'Drift Off' -ErrorAction SilentlyContinue |
+                Where-Object { $_.MainWindowTitle -like '*Sleep Timer*' } |
+                Select-Object -First 1
+            } until ($window -or (Get-Date) -ge $deadline)
+            if (-not $window) { throw 'Current-source EXE did not show a main window.' }
+            if (-not $window.Responding) { throw 'Current-source EXE main window did not respond.' }
+            Write-Output "Current-source EXE window responsive: $($window.Responding)"
+          }
+          finally {
+            Get-Process -Name 'Drift Off' -ErrorAction SilentlyContinue |
+              Stop-Process -Force -ErrorAction SilentlyContinue
+          }
   packaged-startup:
+    name: Historical v1.1.0 release startup
     runs-on: windows-2022
     timeout-minutes: 10
     steps:

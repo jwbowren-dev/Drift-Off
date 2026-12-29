@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import json
 import math
 import os
+import queue
 import random
+import secrets
+import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
@@ -3991,6 +3997,14 @@ class SleepTimerApp(tk.Tk):
         self.detail_text.set("Minimize to see the robot and time.")
         self._tick()
 
+    def start_stream_deck_timer(self, minutes: int) -> None:
+        """Start a session-only timer and reveal the corner companion."""
+        if not 1 <= minutes <= 1440:
+            raise ValueError("Stream Deck duration must be from 1 to 1440 minutes")
+        self.accept_custom_timer(f"Stream Deck {minutes} min", minutes, False)
+        self.start_timer()
+        self.enter_companion_mode()
+
     def _tick(self) -> None:
         if not self.state.running:
             return
@@ -4161,7 +4175,231 @@ class SleepTimerApp(tk.Tk):
         self.destroy()
 
 
+def parse_launch_minutes(arguments: list[str]) -> int | None:
+    return parse_launch_request(arguments)[0]
+
+
+def parse_launch_request(arguments: list[str]) -> tuple[int | None, str | None, int | None]:
+    if not arguments:
+        return None, None, None
+    if len(arguments) not in (2, 4, 6) or arguments[0] != "--stream-deck-start-minutes" or not arguments[1].isdecimal():
+        raise ValueError("Expected --stream-deck-start-minutes followed by whole minutes")
+    minutes = int(arguments[1])
+    if not 1 <= minutes <= 1440:
+        raise ValueError("Stream Deck duration must be from 1 to 1440 minutes")
+    request_id = None
+    deadline_ms = None
+    if len(arguments) >= 4:
+        request_id = arguments[3]
+        if arguments[2] != "--stream-deck-request-id" or len(request_id) != 32 or any(char not in "0123456789abcdef" for char in request_id):
+            raise ValueError("Invalid Stream Deck request identifier")
+    if len(arguments) == 6:
+        if arguments[4] != "--stream-deck-deadline-ms" or not arguments[5].isdecimal():
+            raise ValueError("Invalid Stream Deck request deadline")
+        deadline_ms = int(arguments[5])
+        if deadline_ms <= 0:
+            raise ValueError("Invalid Stream Deck request deadline")
+    return minutes, request_id, deadline_ms
+
+
+def write_stream_deck_ack(request_id: str | None, success: bool) -> None:
+    if request_id is None:
+        return
+    try:
+        folder = app_data_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"streamdeck-ack-{request_id}.txt").write_text("OK" if success else "NO", encoding="ascii")
+    except OSError:
+        pass
+
+
+def install_stream_deck_plugin() -> bool:
+    """Install the bundled local plugin beside Stream Deck's other plugins."""
+    if not getattr(sys, "frozen", False) or sys.platform != "win32":
+        return False
+    source = resource_path("streamdeck/com.driftoff.timer.sdPlugin")
+    destination_root = Path(os.environ.get("APPDATA", "")) / "Elgato/StreamDeck/Plugins"
+    if not source.is_dir() or not destination_root.is_dir():
+        return False
+    try:
+        shutil.copytree(source, destination_root / source.name, dirs_exist_ok=True)
+        folder = app_data_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        exe = Path(sys.executable).resolve()
+        digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+        (folder / "streamdeck-app-capability.json").write_text(
+            json.dumps({"protocol": 2, "sha256": digest}), encoding="utf-8"
+        )
+        path_file = folder / "streamdeck-app-path.txt"
+        path_file.write_text(str(exe), encoding="utf-8")
+        return True
+    except OSError:
+        return False
+
+
+STREAM_DECK_PORT = 39742
+
+
+def stream_deck_request_expired(deadline_ms: int | None) -> bool:
+    return deadline_ms is not None and time.time_ns() // 1_000_000 >= deadline_ms
+
+
+def disarm_stream_deck_timer(app: SleepTimerApp) -> None:
+    """Do not leave a shutdown deadline armed if UI cancellation fails."""
+    try:
+        app.cancel_timer()
+    except Exception:
+        app.state.cancel()
+        keep_system_awake(False)
+
+
+def run_stream_deck_request(app: SleepTimerApp, minutes: int, expired=lambda: False) -> bool:
+    """Only acknowledge a timer when its companion is visible and the request is live."""
+    if expired():
+        return False
+    try:
+        if app.state.running:
+            disarm_stream_deck_timer(app)
+        if app.companion_active:
+            app.exit_companion_mode()
+        if expired():
+            return False
+        app.start_stream_deck_timer(minutes)
+        success = bool(app.state.running and app.companion_active and not expired())
+    except Exception:
+        success = False
+    if not success and app.state.running:
+        disarm_stream_deck_timer(app)
+    return success
+
+
+@dataclass
+class StreamDeckCommand:
+    minutes: int
+    deadline_ms: int | None
+    completed: threading.Event = field(default_factory=threading.Event)
+    cancelled: threading.Event = field(default_factory=threading.Event)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    result: bool = False
+
+    def expired(self) -> bool:
+        return self.cancelled.is_set() or stream_deck_request_expired(self.deadline_ms)
+
+
+def forward_stream_deck_timer(minutes: int, deadline_ms: int | None = None) -> bool:
+    if stream_deck_request_expired(deadline_ms):
+        return False
+    try:
+        token = (app_data_dir() / "streamdeck-token.txt").read_text(encoding="ascii")
+        with socket.create_connection(("127.0.0.1", STREAM_DECK_PORT), timeout=2) as connection:
+            connection.settimeout(5)
+            payload = f"{token}:{minutes}"
+            if deadline_ms is not None:
+                payload += f":{deadline_ms}"
+            connection.sendall(f"{payload}\n".encode("ascii"))
+            return connection.recv(16) == b"OK\n"
+    except (OSError, UnicodeError):
+        return False
+
+
+def handle_stream_deck_connection(connection: socket.socket, token: str,
+                                  commands: queue.Queue[StreamDeckCommand]) -> None:
+    connection.settimeout(2)
+    raw = connection.recv(256).decode("ascii", errors="replace").strip()
+    parts = raw.split(":")
+    secret = parts[0]
+    duration = parts[1] if len(parts) > 1 else ""
+    deadline = parts[2] if len(parts) > 2 else None
+    if (len(parts) in (2, 3) and secrets.compare_digest(secret, token)
+            and duration.isdecimal() and 1 <= int(duration) <= 1440
+            and (deadline is None or deadline.isdecimal())):
+        command = StreamDeckCommand(int(duration), int(deadline) if deadline else None)
+        if not command.expired():
+            commands.put(command)
+            command.completed.wait(3)
+        with command.lock:
+            if not command.completed.is_set():
+                command.cancelled.set()
+            success = command.completed.is_set() and command.result
+        connection.sendall(b"OK\n" if success else b"NO\n")
+    else:
+        connection.sendall(b"NO\n")
+
+
+def serve_stream_deck_commands(commands: queue.Queue[StreamDeckCommand]) -> None:
+    token = secrets.token_hex(32)
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+            server.bind(("127.0.0.1", STREAM_DECK_PORT))
+            server.listen(2)
+            folder = app_data_dir()
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "streamdeck-token.txt").write_text(token, encoding="ascii")
+            while True:
+                with server.accept()[0] as connection:
+                    try:
+                        handle_stream_deck_connection(connection, token, commands)
+                    except OSError:
+                        # A disconnected launcher must not stop future button presses.
+                        continue
+    except OSError:
+        return
+
+
+def main(arguments: list[str] | None = None) -> int:
+    launch_arguments = sys.argv[1:] if arguments is None else arguments
+    if launch_arguments == ["--stream-deck-register"]:
+        return 0 if install_stream_deck_plugin() else 2
+    try:
+        minutes, request_id, deadline_ms = parse_launch_request(launch_arguments)
+    except ValueError:
+        return 2
+    if stream_deck_request_expired(deadline_ms):
+        write_stream_deck_ack(request_id, False)
+        return 2
+    mutex = None
+    if sys.platform == "win32":
+        kernel32 = ctypes.windll.kernel32
+        kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        mutex = kernel32.CreateMutexW(None, False, "Local\\DriftOffTimerApp")
+        if mutex and kernel32.GetLastError() == 183:
+            kernel32.CloseHandle(mutex)
+            forwarded = minutes is not None and forward_stream_deck_timer(minutes, deadline_ms)
+            write_stream_deck_ack(request_id, forwarded)
+            return 0 if forwarded else 2
+    try:
+        set_windows_app_identity()
+        install_stream_deck_plugin()
+        app = SleepTimerApp()
+        commands: queue.Queue[StreamDeckCommand] = queue.Queue()
+        threading.Thread(target=serve_stream_deck_commands, args=(commands,), daemon=True).start()
+        def poll_commands() -> None:
+            try:
+                while True:
+                    command = commands.get_nowait()
+                    success = run_stream_deck_request(app, command.minutes, command.expired)
+                    with command.lock:
+                        if success and command.expired():
+                            disarm_stream_deck_timer(app)
+                            success = False
+                        command.result = success
+                        command.completed.set()
+            except queue.Empty:
+                pass
+            app.after(100, poll_commands)
+        app.after(100, poll_commands)
+        if minutes is not None:
+            def start_requested_timer() -> None:
+                success = run_stream_deck_request(app, minutes, lambda: stream_deck_request_expired(deadline_ms))
+                write_stream_deck_ack(request_id, success)
+            app.after_idle(start_requested_timer)
+        app.mainloop()
+        return 0
+    finally:
+        if mutex:
+            ctypes.windll.kernel32.CloseHandle(mutex)
+
+
 if __name__ == "__main__":
-    set_windows_app_identity()
-    app = SleepTimerApp()
-    app.mainloop()
+    raise SystemExit(main())

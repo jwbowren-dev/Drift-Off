@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "Actions": [{
+    "Icon": "images/icon",
+    "Name": "Start sleep timer",
+    "PropertyInspectorPath": "inspector.html",
+    "States": [{"Image": "images/icon", "Title": "Sleep timer", "ShowTitle": true}],
+    "UUID": "com.driftoff.timer.start"
+  }, {
+    "Icon": "images/hour",
+    "Name": "1 hour shutdown",
+    "PropertyInspectorPath": "inspector.html",
+    "States": [{"Image": "images/hour", "Title": "1 hour", "ShowTitle": true}],
+    "UUID": "com.driftoff.timer.hour"
+  }],
+  "Author": "Drift Off",
+  "CodePath": "plugin.js",
+  "Description": "Start a preset Drift Off shutdown timer and show its corner companion.",
+  "Icon": "images/icon",
+  "Name": "Drift Off",
+  "Nodejs": {"Version": "20"},
+  "OS": [{"Platform": "windows", "MinimumVersion": "10"}],
+  "UUID": "com.driftoff.timer",
+  "Version": "1.1.3.0",
+  "SDKVersion": 2,
+  "Software": {"MinimumVersion": "7.0"}
+}
