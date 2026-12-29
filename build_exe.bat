@@ -7,7 +7,7 @@ set "REQUIRED_PYINSTALLER_VERSION=6.22.3"
 where py >nul 2>nul
 if errorlevel 1 (
   echo Python 3 is required to build Drift Off.
-  pause
+  if not defined CI pause
   exit /b 1
 )
 
@@ -15,21 +15,21 @@ for /f "usebackq delims=" %%V in (`py -3 -m PyInstaller --version 2^>nul`) do se
 if errorlevel 1 (
   echo PyInstaller %REQUIRED_PYINSTALLER_VERSION% is required to build Drift Off.
   echo Install the reviewed version separately, then run this build again.
-  pause
+  if not defined CI pause
   exit /b 1
 )
 
 if not "%INSTALLED_PYINSTALLER_VERSION%"=="%REQUIRED_PYINSTALLER_VERSION%" (
   echo Drift Off requires PyInstaller %REQUIRED_PYINSTALLER_VERSION%; found %INSTALLED_PYINSTALLER_VERSION%.
   echo Refusing to build with an unreviewed version.
-  pause
+  if not defined CI pause
   exit /b 1
 )
 
 py -3 -B -m unittest -v
 if errorlevel 1 (
   echo Tests failed. The EXE was not built.
-  pause
+  if not defined CI pause
   exit /b 1
 )
 
@@ -120,10 +120,10 @@ py -3 -m PyInstaller ^
 
 if errorlevel 1 (
   echo Build failed.
-  pause
+  if not defined CI pause
   exit /b 1
 )
 
 echo.
 echo Built: %~dp0release\Drift Off.exe
-pause
+if not defined CI pause

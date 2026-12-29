@@ -54,9 +54,12 @@ class StreamDeckLaunchTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 app.parse_launch_minutes(["--stream-deck-start-minutes", value])
         self.assertEqual(app.main(["--stream-deck-start-minutes", "0"]), 2)
-        self.assertEqual(app.parse_launch_request(["--stream-deck-start-minutes", "60", "--stream-deck-request-id", "a" * 32]), (60, "a" * 32))
+        self.assertEqual(app.parse_launch_request(["--stream-deck-start-minutes", "60", "--stream-deck-request-id", "a" * 32]), (60, "a" * 32, None))
+        self.assertEqual(app.parse_launch_request(["--stream-deck-start-minutes", "60", "--stream-deck-request-id", "a" * 32, "--stream-deck-deadline-ms", "123"]), (60, "a" * 32, 123))
         with self.assertRaises(ValueError):
             app.parse_launch_request(["--stream-deck-start-minutes", "60", "--stream-deck-request-id", "../bad"])
+        with self.assertRaises(ValueError):
+            app.parse_launch_request(["--stream-deck-start-minutes", "60", "--stream-deck-request-id", "a" * 32, "--stream-deck-deadline-ms", "bad"])
 
     def test_first_run_creates_plugin_path_and_acknowledgement(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -83,6 +86,57 @@ class StreamDeckLaunchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             app.SleepTimerApp.start_stream_deck_timer(target, 0)
 
+    def test_failed_companion_transition_cancels_started_timer(self):
+        target = mock.Mock()
+        target.state.running = False
+        target.companion_active = False
+        def partial_start(_minutes):
+            target.state.running = True
+            raise RuntimeError("companion unavailable")
+        target.start_stream_deck_timer.side_effect = partial_start
+        def cancel():
+            target.state.running = False
+        target.cancel_timer.side_effect = cancel
+        self.assertFalse(app.run_stream_deck_request(target, 60))
+        target.cancel_timer.assert_called_once_with()
+        self.assertFalse(target.state.running)
+
+    def test_failed_ui_cancellation_still_disarms_shutdown(self):
+        target = mock.Mock()
+        target.state.running = True
+        target.cancel_timer.side_effect = RuntimeError("window closed")
+        with mock.patch.object(app, "keep_system_awake") as keep_awake:
+            app.disarm_stream_deck_timer(target)
+        target.state.cancel.assert_called_once_with()
+        keep_awake.assert_called_once_with(False)
+
+    def test_expired_request_preserves_existing_timer(self):
+        target = mock.Mock()
+        target.state.running = True
+        target.companion_active = True
+        self.assertFalse(app.run_stream_deck_request(target, 60, lambda: True))
+        target.cancel_timer.assert_not_called()
+        target.start_stream_deck_timer.assert_not_called()
+
+    def test_request_expiring_during_start_cancels_timer(self):
+        target = mock.Mock()
+        target.state.running = False
+        target.companion_active = False
+        checks = iter((False, False, True))
+        def partial_start(_minutes):
+            target.state.running = True
+            target.companion_active = True
+        target.start_stream_deck_timer.side_effect = partial_start
+        target.cancel_timer.side_effect = lambda: setattr(target.state, "running", False)
+        self.assertFalse(app.run_stream_deck_request(target, 60, lambda: next(checks)))
+        target.cancel_timer.assert_called_once_with()
+
+    def test_expired_cli_returns_without_constructing_window(self):
+        with mock.patch.object(app, "SleepTimerApp") as window, mock.patch.object(app, "write_stream_deck_ack") as ack:
+            self.assertEqual(app.main(["--stream-deck-start-minutes", "60", "--stream-deck-request-id", "a" * 32, "--stream-deck-deadline-ms", "1"]), 2)
+        window.assert_not_called()
+        ack.assert_called_once_with("a" * 32, False)
+
     def test_existing_instance_command_requires_valid_token(self):
         with tempfile.TemporaryDirectory() as folder:
             commands = __import__("queue").Queue()
@@ -99,15 +153,39 @@ class StreamDeckLaunchTests(unittest.TestCase):
                     threading.Event().wait(.01)
                 self.assertTrue(token_file.exists())
                 def acknowledge():
-                    duration, done, result = commands.get(timeout=2)
-                    self.assertEqual(duration, 30)
-                    result.append(True)
-                    done.set()
+                    command = commands.get(timeout=2)
+                    self.assertEqual(command.minutes, 30)
+                    with command.lock:
+                        command.result = True
+                        command.completed.set()
                 worker = threading.Thread(target=acknowledge)
                 worker.start()
                 self.assertTrue(app.forward_stream_deck_timer(30))
                 worker.join(timeout=2)
                 self.assertFalse(app.forward_stream_deck_timer(0))
+
+    def test_forwarded_request_is_cancelled_after_server_timeout(self):
+        with tempfile.TemporaryDirectory() as folder:
+            commands = __import__("queue").Queue()
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+                port = probe.getsockname()[1]
+            with mock.patch.object(app, "app_data_dir", return_value=Path(folder)), mock.patch.object(app, "STREAM_DECK_PORT", port):
+                threading.Thread(target=app.serve_stream_deck_commands, args=(commands,), daemon=True).start()
+                token_file = Path(folder) / "streamdeck-token.txt"
+                for _ in range(100):
+                    if token_file.exists():
+                        break
+                    threading.Event().wait(.01)
+                self.assertTrue(token_file.exists())
+                self.assertFalse(app.forward_stream_deck_timer(60))
+                command = commands.get_nowait()
+                self.assertTrue(command.cancelled.is_set())
+                target = mock.Mock()
+                target.state.running = True
+                self.assertFalse(app.run_stream_deck_request(target, command.minutes, command.expired))
+                target.cancel_timer.assert_not_called()
+                target.start_stream_deck_timer.assert_not_called()
 
 
 def png_size(name):

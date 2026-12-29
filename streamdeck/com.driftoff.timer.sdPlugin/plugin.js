@@ -76,6 +76,8 @@ async function start(settings, action) {
   return new Promise(resolve => {
     let settled = false;
     const requestId = crypto.randomBytes(16).toString("hex");
+    // Allow the app two seconds to finish and write its acknowledgement.
+    const expiresAt = Date.now() + 18000;
     const ack = path.join(process.env.LOCALAPPDATA, "DriftOffTimer", `streamdeck-ack-${requestId}.txt`);
     const finish = ok => {
       if (settled) return;
@@ -87,7 +89,7 @@ async function start(settings, action) {
     };
     let poll, deadline;
     try {
-      const child = spawn(exe, ["--stream-deck-start-minutes", String(minutes), "--stream-deck-request-id", requestId], {
+      const child = spawn(exe, ["--stream-deck-start-minutes", String(minutes), "--stream-deck-request-id", requestId, "--stream-deck-deadline-ms", String(expiresAt)], {
         cwd: path.dirname(exe), detached: true, stdio: "ignore", windowsHide: false, shell: false
       });
       child.on("error", () => finish(false));
